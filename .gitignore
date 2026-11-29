@@ -1,2 +1,5 @@
 data/
 results/
+
+/logs/
+/metadata/samples.tsv.bak
