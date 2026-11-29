@@ -1,0 +1,9 @@
+run	diet	pool	fastq_url	md5
+SRR10358740	control	1	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR103/040/SRR10358740/SRR10358740.fastq.gz	4298897291b8ce2a7cc2e7a84bdf7655
+SRR10358739	control	2	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR103/039/SRR10358739/SRR10358739.fastq.gz	92a7a950944921e17e00326d37502e4b
+SRR10358738	control	3	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR103/038/SRR10358738/SRR10358738.fastq.gz	60fff796da496a0244793a7f24ea27c3
+SRR10358737	control	4	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR103/037/SRR10358737/SRR10358737.fastq.gz	d529ab6e131f97c83bf6d8251fe0e1b8
+SRR10358736	yeast	1	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR103/036/SRR10358736/SRR10358736.fastq.gz	b05ccfa955473380e064379340c37dea
+SRR10358735	yeast	2	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR103/035/SRR10358735/SRR10358735.fastq.gz	06ddd4a5621ad24a97b7ed84405f24df
+SRR10358734	yeast	3	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR103/034/SRR10358734/SRR10358734.fastq.gz	237a0c4d5be0fafd282dfeccb9d1c308
+SRR10358733	yeast	4	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR103/033/SRR10358733/SRR10358733.fastq.gz	c650e5b66b28d6ef89a8971b8a3b12a9
