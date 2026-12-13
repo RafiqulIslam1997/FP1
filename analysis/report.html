@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 <meta name="author" content="Md. Rafiqul Islam">
-<meta name="dcterms.date" content="2026-12-12">
+<meta name="dcterms.date" content="2026-12-13">
 
 <title>Dietary yeast cell wall supplementation and gene expression in the broiler jejunum</title>
 <style>
@@ -2240,7 +2240,7 @@ vertical-align: -.125em;
     <div>
     <div class="quarto-title-meta-heading">Published</div>
     <div class="quarto-title-meta-contents">
-      <p class="date">December 12, 2026</p>
+      <p class="date">December 13, 2026</p>
     </div>
   </div>
   
@@ -2281,14 +2281,14 @@ vertical-align: -.125em;
 <span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>fmt <span class="ot">&lt;-</span> <span class="cf">function</span>(x) <span class="fu">format</span>(x, <span class="at">big.mark =</span> <span class="st">&quot;,&quot;</span>, <span class="at">scientific =</span> <span class="cn">FALSE</span>, <span class="at">trim =</span> <span class="cn">TRUE</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 </div>
-<p><strong>Main finding.</strong> Two genes, <em>CYP2C23b</em> and <em>TTC9</em>, had higher estimated expression in the yeast group at a 5% false discovery rate. No gene met this threshold for lower expression. The first two principal components showed overlap between diets.</p>
+<p><strong>Key findings:</strong> Two genes, <em>CYP2C23b</em> and <em>TTC9</em>, had higher estimated expression in the yeast group at a 5% false discovery rate. No gene met this threshold for lower expression. The first two principal components showed overlap between diets.</p>
 <section id="study-design" class="level2" data-number="1">
 <h2 data-number="1" class="anchored" data-anchor-id="study-design"><span class="header-section-number">1</span> Study design</h2>
-<p>I reanalyzed <a href="https://www.ebi.ac.uk/ena/browser/view/PRJNA579994">BioProject PRJNA579994</a> to ask whether dietary yeast cell wall extract was associated with jejunal gene expression in 42-day-old broilers. Pascual et al. (2020) pooled equal amounts of RNA from three birds per library. Each diet contributed four pools, giving eight observations from 24 birds. Pooling limits inference about variation among individual birds.</p>
+<p>I reanalyzed <a href="https://www.ebi.ac.uk/ena/browser/view/PRJNA579994">BioProject PRJNA579994</a> to investigate whether dietary yeast cell wall extract was associated with jejunal gene expression in 42-day-old broilers. Pascual et al. (2020) pooled equal amounts of RNA from three birds per library. Each diet contributed four pools, giving eight observations from 24 birds. One of the limitations of pooling is that it limits inference about variation among individual birds.</p>
 </section>
 <section id="read-quality-and-alignment" class="level2" data-number="2">
 <h2 data-number="2" class="anchored" data-anchor-id="read-quality-and-alignment"><span class="header-section-number">2</span> Read quality and alignment</h2>
-<p>I checked the 50-base single-end reads with FastQC, trimmed them with Trim Galore and summarized quality reports with MultiQC. I compared STAR alignments to the chicken GRCg7b reference before and after screening trimmed reads against the SortMeRNA v4.3 default rRNA database. Both runs used the same STAR index and gene annotation.</p>
+<p>I checked the 50-base single-end reads with FastQC, trimmed them with Trim Galore and summarized quality reports with MultiQC. I compared STAR alignments to the chicken GRCg7b reference before and after screening trimmed reads against the SortMeRNA v4.3 default rRNA database. I used the same STAR index and gene annotation for both run.</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Code</summary>
@@ -2453,7 +2453,7 @@ Figure 1: Unique mapping as a percentage of the reads submitted to each STAR ru
 </div>
 </div>
 </div>
-<p>Control pool 4 and yeast pool 4 had the highest rRNA match rates (36.38% and 44.02%). Unique mapping increased from 59.59% to 93.37% and from 51.95% to 92.47%, respectively. These shifts suggest that rRNA contributed substantially to excessive multimapping. The higher percentages reflect removal of reads from the denominator. Both pools still contributed fewer gene-assigned reads than the other pools within their diets.</p>
+<p>Control pool 4 and yeast pool 4 had the highest rRNA match rates (36.38% and 44.02%). Unique mapping increased from 59.59% to 93.37% and from 51.95% to 92.47%, respectively. These shifts suggest that rRNA contributed substantially to excessive multimapping which aligns with my earlier asumption. The higher percentages reflect removal of reads from the denominator. Both pools still contributed fewer gene-assigned reads than the other pools within their diets.</p>
 </section>
 <section id="sample-variation" class="level2" data-number="3">
 <h2 data-number="3" class="anchored" data-anchor-id="sample-variation"><span class="header-section-number">3</span> Sample variation</h2>
@@ -2552,7 +2552,7 @@ Figure 3: Each point represents one RNA pool. Separate vertical scales show the
 </div>
 </div>
 </div>
-<p>Normalized expression of both CYP2C23b and TTC9 was higher in all four yeast-supplemented pools than in any of the four control pools, indicating a consistent direction of expression differences across biological replicates.</p>
+<p>Normalized expression of both CYP2C23b and TTC9 was higher in all four yeast-supplemented pools than in any of the four control pools. This indicates a consistent direction of expression differences across biological replicates.</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Code</summary>
@@ -2581,7 +2581,7 @@ Figure 4: Estimated expression changes across mean abundance. The two genes pas
 </section>
 <section id="comparison-with-the-original-study" class="level2" data-number="5">
 <h2 data-number="5" class="anchored" data-anchor-id="comparison-with-the-original-study"><span class="header-section-number">5</span> Comparison with the original study</h2>
-<p>Pascual et al. (2020) also reported higher expression of <em>CYP2C23B</em> and <em>TTC9</em>. They additionally reported <em>BHLHE41</em> and <em>STEAP4</em>. The original study used an adjusted P threshold of 0.10 and a log2 fold-change criterion above 1, along with a different genome assembly and preprocessing workflow. The present analysis used a 0.05 threshold. Comparing these four genes under the current model helps distinguish differences in estimated effects from differences in statistical significance.</p>
+<p>Pascual et al. (2020) also reported a similar higher expression of <em>CYP2C23B</em> and <em>TTC9</em>. They additionally reported <em>BHLHE41</em> and <em>STEAP4</em>. However, the original study used an adjusted P threshold of 0.10 and a log2 fold-change criterion above 1, along with a different genome assembly and preprocessing workflow. My current analysis used a 0.05 threshold. Comparing these four genes under the current model helps distinguish differences in estimated effects from differences in statistical significance.</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Code</summary>
