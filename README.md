@@ -8,19 +8,29 @@ I downloaded the reads, ran FastQC, and trimmed all eight single-end libraries o
 
 Start with the [progress report](doc/progress-report.md) for the script overview, to-do list, and responses to proposal feedback. Follow the [draft OSC protocol](doc/protocol.md) for commands. The [original proposal](doc/proposal.md) records the initial plan.
 
-| Directory | Purpose |
-| --- | --- |
-| `metadata/` | Versioned sample sheet with diet, within-diet pool number, ENA FASTQ URL, and MD5 checksum |
-| `scripts/` | Bash batch scripts and, later, the gene-level R analysis |
-| `analysis/` | Planned Quarto report source |
-| `doc/` | Proposal, protocol, and checkpoint report |
-| `data/fastq/` and `data/ref/` | Raw reads and reference files created on OSC |
-| `results/` and `logs/` | Generated outputs and Slurm job logs created on OSC |
+| Stage | Script in `scripts/` | Main output |
+| --- | --- | --- |
+| Download and verify reads | [download_reads.sh](scripts/download_reads.sh) | `data/fastq/` |
+| Assess raw read quality | [fastqc.sh](scripts/fastqc.sh) | `results/fastqc_raw/` |
+| Trim adapters and low-quality ends, repeat FastQC | [trimgalore.sh](scripts/trimgalore.sh) | `results/trimmed/` |
+| Verify and decompress the chicken genome and annotation | [prepare_reference.sh](scripts/prepare_reference.sh) | `data/ref/` |
+| Build the GRCg7b genome index | [star_index.sh](scripts/star_index.sh) | `results/star_index/` |
+| Align reads and count genes by pool | [star_align.sh](scripts/star_align.sh) | `results/star/<run>/` |
+| Summarize quality and alignment across pools | [multiqc.sh](scripts/multiqc.sh) | `results/multiqc/` |
 
-## Planned analysis
+Slurm writes job logs to `logs/`. The [proposal](doc/proposal.md) and [progress report](doc/progress-report.md) record earlier plans. Following instructor feedback, the workflow uses STAR GeneCounts in place of the proposed Salmon analysis.
 
-I will build a STAR index from the chicken GRCg7b reference genome (RefSeq assembly `GCF_016699485.2`) and its matching GTF annotation. I will align each pool’s trimmed reads with STAR and use `--quantMode GeneCounts` to generate gene counts. MultiQC will summarize read quality, trimming, and alignment across pools.
+## Findings through MultiQC
 
-After confirming the library strandedness, I will combine the appropriate raw gene counts into a matrix and use DESeq2 to compare the four yeast-supplemented pools with the four control pools. Positive log2 fold changes will indicate higher estimated expression in the yeast group. I will present the results in a Quarto HTML report.
+The original run retained 99.74–99.94% of reads after trimming. All eight libraries passed the FastQC per-base quality and adapter content checks before and after trimming. Six libraries had 90.66–91.98% uniquely mapped reads. Two libraries warrant further review.
 
-Data and metadata come from [ENA BioProject PRJNA579994](https://www.ebi.ac.uk/ena/browser/view/PRJNA579994). The batch-job and protocol layout follows the [Week 10 course examples](https://cfaes-bioinfo.github.io/pracs-au26/week10/w10_exercises.html).
+| Pool | Accession | Uniquely mapped | Mapped to too many loci |
+| --- | --- | ---: | ---: |
+| Control 4 | SRR10358737 | 59.59% | 36.43% |
+| Yeast 4 | SRR10358733 | 51.95% | 44.02% |
+
+These values come from the original analysis. I successfully tested the dedicated FastQC 0.12.1 Seqera container using control pool 1 (SRR10358740) on OSC. I also relocated the STAR genome index to `results/star_index/` and verified that all essential index files were present and nonempty.
+
+## Remaining work
+
+Check overrepresented sequences, gene-assigned reads and sample clustering before interpreting the two lower-mapping libraries. Confirm library strandedness before selecting a STAR count column. Compare yeast with control in DESeq2 using `~ diet`, with control as the reference. Positive log2 fold changes indicate higher estimated expression in the yeast group. Report adjusted p-values, PCA and biological interpretation in a Quarto HTML report.
