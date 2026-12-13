@@ -15,6 +15,10 @@ indir=${1:?Supply the results directory}
 outdir=${2:?Supply the MultiQC output directory}
 
 sheet=${3:-metadata/samples.tsv}
+# Optional fourth argument selects the STAR run without changing the original default.
+star_dir=${4:-$indir/star}
+echo "STAR directory: $star_dir"
+# Filtered example: sbatch scripts/multiqc.sh results results/multiqc_rrna_filtered metadata/samples.tsv results/star_rrna_filtered
 [[ -s "$sheet" ]] || { echo "Missing sample sheet: $sheet" >&2; exit 1; }
 
 MULTIQC_CONTAINER=oras://community.wave.seqera.io/library/multiqc:1.35--562c547b518ebe20
@@ -40,7 +44,7 @@ while read -r run; do
         "$indir/fastqc_raw/${run}_fastqc.zip" \
         "$indir/trimmed/${run}_trimmed_fastqc.zip" \
         "$indir/trimmed/${run}.fastq.gz_trimming_report.json" \
-        "$indir/star/${run}/Log.final.out"
+        "$star_dir/${run}/Log.final.out"
     do
         if [[ ! -s "$file" ]]; then
             echo "Missing or empty input: $file" >&2
