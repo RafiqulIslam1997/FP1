@@ -1,79 +1,95 @@
-# Reanalyzing broiler jejunum RNA-seq on OSC
+# RNA-seq analysis of broiler jejunum on OSC
 
-Author: Md. Rafiqul Islam  
-Checkpoint draft: November 28, 2026  
-Working directory: `/fs/ess/PAS3493/people/islam300/FP`
+**Md. Rafiqul Islam | PLNTPTH 5006 | December 13, 2026**
 
-This protocol covers the workflow through the Quarto report. Use Bash on OSC with access to PAS3493, Slurm, Apptainer, the STAR module, wget and standard GNU utilities. Run the blocks in order from the same terminal. Wait for each stage to finish successfully before checking outputs or starting dependent jobs. Stop if a check fails.
+This protocol compares jejunal gene expression in broilers fed a control diet or a diet supplemented with yeast cell wall extract. The [sample sheet](../metadata/samples.tsv) identifies eight 50-base single-end libraries from [BioProject PRJNA579994](https://www.ebi.ac.uk/ena/browser/view/PRJNA579994). Each library represents one RNA pool from three birds. The analysis uses four pools per diet.
 
-For optional monitoring, use `squeue -u "$USER"` while jobs run and `sacct -j JOB_ID --format=JobID,State,ExitCode` afterward. Expect COMPLETED and 0:0. Inspect the matching job ID in `logs/` if a job fails. Each job records its own output. Keep these checks separate from the analysis.
+## Before you begin
 
-## 1. Start from a fresh clone
+- **Project files:** The [GitHub repository](https://github.com/RafiqulIslam1997/FP1) contains the scripts, metadata and [Quarto source](../analysis/report.qmd). The [rendered report](../analysis/report.html) can be downloaded and opened in a browser.
 
-Use an unused test directory. If already in a fresh clone, skip this first block.
+- **OSC data location:** The original project is in `/fs/ess/PAS3493/people/islam300/FP/`. The raw FASTQs are in `/fs/ess/PAS3493/people/islam300/FP/data/fastq/`. Step 2 retrieves the same reads from ENA into your own working directory.
+
+- **Software:** Use Bash on OSC with access to PAS3493, Git, Slurm, Apptainer, the STAR module, wget and standard GNU utilities. The batch scripts specify the software images or modules. Steps 13–14 use R and Quarto in Positron on an OSC compute node.
+
+- **Job order:** Run Bash blocks from the project root. `sbatch` returns a job ID before the work finishes. Wait for all jobs in a block to finish successfully before checking their outputs or submitting dependent jobs. If a check fails, resolve it before continuing.
+
+- **Optional monitoring:** Use `squeue -u "$USER"` for active jobs and `sacct -j JOB_ID --format=JobID,State,ExitCode` after completion, replacing `JOB_ID` with the number returned by Slurm. Look for `COMPLETED` and `0:0`. Each script writes a job-specific log under `logs/`.
+
+## 1. Open the project and identify the eight libraries
+
+The project root contains `README.md`, `scripts/`, `metadata/`, `analysis/` and `doc/`. Starting here keeps relative paths consistent across scripts. The setup block creates directories for files excluded from Git and reads sample accessions into a Bash array.
+
+**First time running the workflow.** From your own writable OSC directory, clone the repository once. The example uses the folder name `FP1`. Choose an unused name if that folder already exists.
 
 ```bash
 cd "/fs/ess/PAS3493/people/$USER" &&
-    git clone https://github.com/RafiqulIslam1997/FP1.git FP_test &&
-    cd FP_test
+    git clone https://github.com/RafiqulIslam1997/FP1.git FP1 &&
+    cd FP1
 ```
 
-Confirm the working directory is the intended clone. The original raw data are in `/fs/ess/PAS3493/people/islam300/FP/data/fastq/`. The commands below download a separate verified copy. All paths below are relative to the clone.
+**If you already have the repository**, open its top-level folder in Positron or change to it in Bash. For example, the author opens the existing project with the command below. Other users should use their own project location. Skip this block if you just cloned the repository.
+
+```bash
+cd /fs/ess/PAS3493/people/islam300/FP
+```
+
+**Run this setup block in either case:** Confirm that `pwd` shows your intended project directory first. Repeat this block after opening a new terminal to restore all workflow variables.
 
 ```bash
 pwd
 mkdir -p data/fastq data/ref results logs
 sheet=metadata/samples.tsv
 fastq_dir=data/fastq
+assembly=GCF_016699485.2_bGalGal1.mat.broiler.GRCg7b
+genome="data/ref/${assembly}_genomic.fna"
+annotation="data/ref/${assembly}_genomic.gtf"
+index_dir=results/star_index
+rrna_ref=data/ref/rrna/smr_v4.3_default_db.fasta
+filtered=results/star_rrna_filtered
+
 cut -f1-3 "$sheet"
 mapfile -t runs < <(awk -F '\t' 'NR > 1 && NF {print $1}' "$sheet")
-test "${#runs[@]}" -eq 8
+printf 'Libraries: %s\n' "${#runs[@]}"
 printf '%s\n' "${runs[@]}" | sort -u | wc -l
 ```
 
-Expect eight distinct runs with pools 1–4 in each diet. If you reconnect, return to the clone root and repeat the setup block to restore the variables.
+**Check:** Both counts should be eight. Confirm that control and yeast each have pools 1–4. When resuming, check existing outputs and continue at the first incomplete step. The STAR indexing, alignment and SortMeRNA scripts protect existing output directories. For a complete rerun, use a separate working copy.
 
-## 2. Download and verify reads
+## 2. Download and verify the raw FASTQ files
+
+The download script reads the ENA URL and MD5 checksum for each accession. It verifies each temporary download before saving it under its final name. On a later run, it skips files that already match their checksums.
 
 ```bash
 sbatch scripts/download_reads.sh "$sheet" "$fastq_dir"
 ```
 
-After completion, expect eight lines ending in OK.
+**Check:** After completion, expect eight lines ending in OK.
 
 ```bash
 awk -F '\t' -v dir="$fastq_dir" 'NR > 1 && NF {print $5 "  " dir "/" $1 ".fastq.gz"}' "$sheet" | md5sum --check
 ```
 
-## 3. Assess raw read quality
+## 3. Assess raw read quality with FastQC
 
-Test the first run separately. The script uses the dedicated FastQC 0.12.1 Seqera image. Confirm the job log shows a FastQC version and both files below are nonempty before proceeding.
-
-```bash
-sbatch scripts/fastqc.sh "$fastq_dir/${runs[0]}.fastq.gz" results/fastqc_raw
-```
-
-After the pilot finishes, check its outputs.
+FastQC 0.12.1 examines the quality of each base position, adapter content and overrepresented sequences. These reports provide a baseline for evaluating trimming. Submit one job per library using the dedicated Seqera image specified in the script.
 
 ```bash
-ls -lh results/fastqc_raw/"${runs[0]}"_fastqc.{html,zip}
-```
-
-
-```bash
-for run in "${runs[@]:1}"; do
+for run in "${runs[@]}"; do
     sbatch scripts/fastqc.sh "$fastq_dir/$run.fastq.gz" results/fastqc_raw
 done
 ```
 
-After completion, expect eight HTML reports and eight ZIP files.
+**Check:** After all jobs finish, expect eight HTML reports and eight ZIP files. Open the HTML reports to inspect quality trends. MultiQC will use the ZIP files in Step 8.
 
 ```bash
 ls results/fastqc_raw/*_fastqc.html | wc -l
 ls results/fastqc_raw/*_fastqc.zip | wc -l
 ```
 
-## 4. Trim reads and repeat FastQC
+## 4. Trim adapters and low-quality bases
+
+Trim Galore processes each single-end FASTQ, removes adapter sequence and low-quality ends, and discards reads shorter than 20 bases. It runs FastQC again on the retained reads. The trimmed FASTQs serve as input for both the baseline alignment and rRNA screening.
 
 ```bash
 for run in "${runs[@]}"; do
@@ -81,7 +97,7 @@ for run in "${runs[@]}"; do
 done
 ```
 
-After completion, expect eight files in each count. Compare adapter content and per-base quality before and after trimming.
+**Check:** After completion, expect eight files in each count. Compare adapter content and per-base quality before and after trimming.
 
 ```bash
 ls results/trimmed/*_trimmed.fq.gz | wc -l
@@ -90,66 +106,51 @@ ls results/trimmed/*_trimmed_fastqc.zip | wc -l
 ls results/trimmed/*_trimming_report.json | wc -l
 ```
 
-## 5. Prepare the chicken genome and annotation
+## 5. Prepare the chicken genome and gene annotation
+
+The RefSeq FASTA supplies the chicken genome sequence. The matching GTF defines gene and exon locations. Using the same GRCg7b assembly for both files keeps the annotation coordinates consistent with the genome.
 
 ```bash
 sbatch scripts/prepare_reference.sh data/ref
 ```
 
-The script verifies NCBI checksums before decompression. After completion, check both file sizes and confirm the GTF header identifies assembly GCF_016699485.2.
+**Check:** The script verifies NCBI checksums before decompression. After completion, check both file sizes and confirm the GTF header identifies assembly GCF_016699485.2.
 
 ```bash
-assembly=GCF_016699485.2_bGalGal1.mat.broiler.GRCg7b
-genome="data/ref/${assembly}_genomic.fna"
-annotation="data/ref/${assembly}_genomic.gtf"
 ls -lh "$genome" "$annotation"
 head -n 4 "$annotation"
 ```
 
-## 6. Build the STAR index
+## 6. Build the STAR genome index
 
-Use STAR 2.7.10b with a splice-junction overhang of 49 for 50-base reads. The index is generated under `results/`. The script stops if the target directory already exists.
+STAR uses the genome and annotated splice junctions to build a searchable index. Both alignment stages use this index so the reference remains constant when assessing rRNA filtering. For 50-base reads, the script sets the splice-junction overhang to 49 bases (read length minus one).
 
 ```bash
-index_dir=results/star_index
 sbatch scripts/star_index.sh "$genome" "$annotation" "$index_dir"
 ```
 
-After completion, confirm nonempty index files and a positive splice-junction count.
+**Check:** After completion, confirm nonempty index files and a positive splice-junction count.
 
 ```bash
 ls -lh "$index_dir"/{Genome,SA,SAindex,genomeParameters.txt,geneInfo.tab}
 wc -l "$index_dir/sjdbList.fromGTF.out.tab"
 ```
 
-## 7. Align trimmed reads and count genes
+## 7. Align trimmed reads before rRNA filtering
 
-Run control pool 1 first. Each alignment needs a new output directory.
-
-```bash
-pilot=SRR10358740
-sbatch scripts/star_align.sh "$index_dir" "results/trimmed/${pilot}_trimmed.fq.gz" "results/star/$pilot"
-```
-
-After completion, compare input reads with the trimming report (25,048,349 in the original pilot). Expect four summary rows followed by gene IDs and three count columns.
-
-```bash
-cat "results/star/$pilot/Log.final.out"
-head -n 8 "results/star/$pilot/ReadsPerGene.out.tab"
-```
-
-After confirming the pilot, submit the other seven pools.
+This first STAR run establishes baseline mapping rates. STAR GeneCounts also generates one gene-count table per pool. Preserve the logs in `results/star/` for the before-and-after comparison in Quarto. Step 13 uses the counts from Step 11.
 
 ```bash
 for run in "${runs[@]}"; do
-    [[ "$run" == "$pilot" ]] && continue
-    sbatch scripts/star_align.sh "$index_dir" "results/trimmed/${run}_trimmed.fq.gz" "results/star/$run"
+    sbatch scripts/star_align.sh "$index_dir" \
+        "results/trimmed/${run}_trimmed.fq.gz" "results/star/$run"
 done
 ```
 
-After completion, check for eight summaries and equal positive gene-row counts. Review both pool 4 libraries closely because they had lower unique mapping in the original run.
+**Check:** Confirm that every library has a mapping summary and the same number of gene rows. Compare the input read counts with the trimming reports. Inspect the first table to see the four summary rows followed by gene IDs and three count columns.
 
 ```bash
+head -n 8 "results/star/${runs[0]}/ReadsPerGene.out.tab"
 for run in "${runs[@]}"; do
     echo "$run"
     grep -E 'Number of input reads|Uniquely mapped reads %|mapped to too many loci' "results/star/$run/Log.final.out"
@@ -157,13 +158,15 @@ for run in "${runs[@]}"; do
 done
 ```
 
-## 8. Summarize quality with MultiQC
+## 8. Compare read quality and baseline mapping across pools
+
+MultiQC combines the raw and post-trimming FastQC reports, Trim Galore summaries and initial STAR logs. Comparing libraries together helps identify unusual mapping patterns even when per-base quality is high. In the original analysis, both pool 4 libraries had unusually high percentages of reads mapping to too many loci. This observation motivated the rRNA screen.
 
 ```bash
 sbatch scripts/multiqc.sh results results/multiqc "$sheet"
 ```
 
-After completion, verify the report and its source inventory.
+**Check:** After completion, verify the report and its source inventory.
 
 ```bash
 ls -lh results/multiqc/multiqc_report.html
@@ -172,25 +175,24 @@ head results/multiqc/multiqc_report_data/multiqc_sources.txt
 
 Open the HTML report. Confirm all eight runs are represented in the raw and trimmed FastQC, trimming and STAR summaries. Compare read retention, adapter content, per-base quality and mapping categories across pools.
 
-## 9. Prepare the rRNA reference
+## 9. Prepare the rRNA reference database
 
-Keep the original STAR and MultiQC outputs for comparison. The reference script downloads the [SortMeRNA v4.3.4 archive](https://github.com/biocore/sortmerna/releases/download/v4.3.4/database.tar.gz) and extracts the default v4.3 database.
+SortMeRNA compares reads with known ribosomal RNA sequences. The script downloads the [v4.3.4 database archive](https://github.com/biocore/sortmerna/releases/download/v4.3.4/database.tar.gz), extracts the default v4.3 FASTA and records a local SHA256 checksum for subsequent integrity checks.
 
 ```bash
 sbatch scripts/prepare_rrna_reference.sh data/ref/rrna
 ```
 
-After completion, verify that the file still matches the locally recorded checksum. The original reference contained 73,977 sequences.
+**Check:** After completion, verify that the file still matches the locally recorded checksum. The original reference contained 73,977 sequences.
 
 ```bash
-rrna_ref=data/ref/rrna/smr_v4.3_default_db.fasta
 (cd data/ref/rrna && sha256sum -c reference.sha256)
 grep -c '^>' "$rrna_ref"
 ```
 
-## 10. Screen all eight libraries
+## 10. Filter residual rRNA from all eight libraries
 
-SortMeRNA 4.3.7 processes each trimmed library separately. The script checks that matched and retained counts sum to the input count. Use a fresh output root for a new analysis. Existing sample directories are protected.
+SortMeRNA 4.3.7 separates each trimmed FASTQ into reads matching the rRNA database and retained reads. Applying the same screen to every pool keeps preprocessing consistent across diets. The script verifies that the two counts sum to the input total and records the percentage matching rRNA in each `summary.tsv`.
 
 ```bash
 for run in "${runs[@]}"; do
@@ -199,7 +201,7 @@ for run in "${runs[@]}"; do
 done
 ```
 
-After all jobs finish, confirm eight summaries and compare rRNA percentages.
+**Check:** After all jobs finish, confirm eight summaries and compare rRNA percentages.
 
 ```bash
 ls results/sortmerna/*/summary.tsv | wc -l
@@ -208,13 +210,11 @@ awk 'FNR == 1 && NR != 1 {next} {print}' results/sortmerna/*/summary.tsv \
 cat results/sortmerna/rrna_summary.tsv
 ```
 
-## 11. Realign the retained reads
+## 11. Realign retained reads and verify strandedness
 
-Reuse the original index. The new output root keeps the original analysis available for the report.
+STAR aligns the retained reads against the same index and writes the final gene counts to `results/star_rrna_filtered/`. To determine which counts to analyze, compare the totals in column 3 (forward) and column 4 (reverse) after excluding the four summary rows. The percentage below is the reverse count divided by the sum of the forward and reverse counts.
 
 ```bash
-index_dir=results/star_index
-filtered=results/star_rrna_filtered
 mkdir -p "$filtered"
 for run in "${runs[@]}"; do
     sbatch scripts/star_align.sh "$index_dir" \
@@ -222,7 +222,7 @@ for run in "${runs[@]}"; do
 done
 ```
 
-After all jobs finish, check the gene rows and orientations. The first four lines are STAR summary categories. Column 4 accounted for 96.17–96.78% of the combined columns 3 and 4 in the original filtered analysis. Each file had 25,466 gene rows.
+**Check:** After all jobs finish, check the gene rows and orientations. The first four lines are STAR summary categories. Column 4 accounted for 96.17–96.78% of the combined columns 3 and 4 in the original filtered analysis. Each file had 25,466 gene rows.
 
 ```bash
 for run in "${runs[@]}"; do
@@ -232,9 +232,9 @@ for run in "${runs[@]}"; do
 done
 ```
 
-## 12. Repeat MultiQC with the filtered STAR logs
+## 12. Compare mapping after rRNA filtering
 
-The fourth argument selects the new STAR logs. The raw and trimmed FastQC reports and Trim Galore summaries remain the same.
+The fourth argument directs MultiQC to the filtered STAR logs. The raw and trimmed quality reports are shared with Step 8. A separate output folder preserves both reports. Compare unique mapping and excessive multimapping across runs, remembering that the second alignment uses fewer input reads.
 
 ```bash
 sbatch scripts/multiqc.sh results results/multiqc_rrna_filtered "$sheet" "$filtered"
@@ -247,9 +247,14 @@ ls -lh results/multiqc_rrna_filtered/multiqc_report.html
 grep 'star_rrna_filtered' results/multiqc_rrna_filtered/multiqc_report_data/multiqc_sources.txt
 ```
 
-## 13. Analyze gene counts in Positron
 
-Connect Positron to an OSC compute node. Open the clone root and start R. The original analysis used R 4.6.1, DESeq2 1.54.0, ggplot2 4.0.4, knitr 1.52 and rmarkdown 2.32. Use the course R environment. If packages are missing, install them in the R Console before proceeding.
+**Check:** In the completed analysis, 92.31–93.37% of the retained reads mapped uniquely across the eight libraries. Review any large departures alongside the per-pool SortMeRNA summaries.
+
+## 13. Estimate differential expression with DESeq2
+
+The R script matches each filtered count table to its sample accession and verifies gene identity and order. It fits a `~ diet` model to raw column 4 counts with control as the reference. Positive log2 fold changes indicate higher estimated expression in yeast-supplemented pools. The script uses a Wald test and a Benjamini–Hochberg adjusted P threshold of 0.05. It uses variance-stabilized expression for PCA.
+
+Connect Positron to an OSC compute node. Open the project root and start R. The original analysis used R 4.6.1, DESeq2 1.54.0, ggplot2 4.0.4, knitr 1.52 and rmarkdown 2.32. Use the course R environment. If packages are missing, install them in the R Console before proceeding.
 
 ```r
 needed <- c("ggplot2", "knitr", "rmarkdown")
@@ -262,7 +267,7 @@ if (!requireNamespace("DESeq2", quietly = TRUE)) {
 }
 ```
 
-Run in the R Console from the project root. The script reads the sample sheet and filtered STAR tables, checks their gene IDs and sample order, then fits the yeast-versus-control model using raw column 4 counts. Each RNA pool contributes one observation. The analysis uses a 5% Benjamini–Hochberg threshold and no additional fold-change cutoff.
+**Choose one execution method:** In the Positron R Console, confirm that `getwd()` is the project root, then run the script and inspect its outputs.
 
 ```r
 getwd()
@@ -281,7 +286,12 @@ Rscript scripts/differential_expression.R metadata/samples.tsv results/star_rrna
 
 The original analysis produced nine files, including raw and normalized counts, all and significant gene tables, sample QC, PCA coordinates and variance, a transformed matrix and session information.
 
-## 14. Render the HTML report
+
+**Check:** The count matrix had 25,466 rows and eight columns. Of 19,490 genes with adjusted P values, *CYP2C23b* and *TTC9* passed the threshold. The statistical results and PCA files are inputs to the report.
+
+## 14. Render the Quarto report
+
+Quarto combines the analysis narrative with tables and figures generated from the saved outputs. It needs the original and filtered STAR logs, individual SortMeRNA summaries and DESeq2 results. The document embeds its resources so readers can open the HTML offline.
 
 Open `analysis/report.qmd` in Positron and select **Render**. The report uses paths relative to the document directory. It reads output files from disk and checks that the significant genes match the written interpretation. If a rerun gives different results, review the inputs and text before updating the check.
 
@@ -291,4 +301,4 @@ If the Quarto CLI is available in the terminal, the equivalent command from the 
 quarto render analysis/report.qmd --to html
 ```
 
-Confirm that rendering finishes successfully and open the newly generated `analysis/report.html`. Check the mapping table, PCA, normalized counts, MA plot and comparison with the published genes. The committed HTML provides a snapshot for readers without OSC access.
+**Check:** Confirm that rendering finishes successfully and open the newly generated `analysis/report.html`. Check the mapping table, PCA, normalized counts, MA plot and comparison with the published genes. The committed HTML provides a snapshot for readers without OSC access.
