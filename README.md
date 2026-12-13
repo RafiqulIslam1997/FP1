@@ -1,12 +1,24 @@
 # Final Project: Dietary yeast cell wall supplementation and gene expression in the broiler jejunum
 
-**Md. Rafiqul Islam · PRACS AU26**
+**Md. Rafiqul Islam**
+
+## Background
+
+Yeast cell wall products (YCW) are prebiotics which are used in poultry as an alternative to antibiotic growth promoters (AGP). YCW can reduce pathogenic bacterial load, promote immunoglobulin production, prevent diseases by pro-inflammatory responses, and alter gut microbiota composition. However, the effects of YCW extract supplementation on the response of broiler chickens in terms of gut inflammatory pattern (CD3+, CD45+), gut whole-transcriptome profiling, animal performance, and gut morphology is lacking.
+
+## Research Question
 
 Does dietary yeast cell wall extract change jejunal gene expression in broilers, particularly genes involved in intestinal function and immunity?
 
+## Goal
+
+The original study looked at several outcomes, including feed conversion, gut morphology, immune markers, and gene expression. My final project focuses on the RNA sequencing part of that study. Particularly, I want to compare jejunal gene expression between the control and supplemented groups and examine whether any differences involve genes relevant to intestinal function or immunity.
+
+## Brief Overview of the Project
+
 This project reanalyzes eight 50-base single-end RNA-seq libraries from [Pascual et al. (2020)](https://doi.org/10.1186/s40104-020-00448-z), available under [PRJNA579994](https://www.ebi.ac.uk/ena/browser/view/PRJNA579994). Each diet has four independent RNA pools. Each pool combines RNA from three birds and contributes one observation to the analysis.
 
-## Reproduce the analysis
+## Project Structure
 
 Follow the [OSC protocol](doc/protocol.md) from a fresh clone. The [sample sheet](metadata/samples.tsv) lists run accessions, diet, pool, ENA URLs and MD5 checksums. The original reads are under `/fs/ess/PAS3493/people/islam300/FP/data/fastq/` on OSC. The protocol also downloads them independently.
 
