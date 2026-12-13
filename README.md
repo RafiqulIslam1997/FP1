@@ -1,12 +1,14 @@
 # Final Project: Dietary yeast cell wall supplementation and gene expression in the broiler jejunum
 
-This project reanalyzes eight single-end RNA-seq libraries from Pascual et al. (2020), with particular interest in intestinal function and immunity. Each diet has four sequenced RNA pools. Each pool combines RNA from three birds and contributes one observation to the diet comparison.
+**Md. Rafiqul Islam · PRACS AU26**
 
-## Checkpoint 2: Documentation History
+Does dietary yeast cell wall extract change jejunal gene expression in broilers, particularly genes involved in intestinal function and immunity?
 
-I downloaded the reads, ran FastQC, and trimmed all eight single-end libraries on OSC with Trim Galore. Across the eight pools, 0.1–0.3% of reads fell below the 20-base minimum length after trimming.
+This project reanalyzes eight 50-base single-end RNA-seq libraries from [Pascual et al. (2020)](https://doi.org/10.1186/s40104-020-00448-z), available under [PRJNA579994](https://www.ebi.ac.uk/ena/browser/view/PRJNA579994). Each diet has four independent RNA pools. Each pool combines RNA from three birds and contributes one observation to the analysis.
 
-Start with the [progress report](doc/progress-report.md) for the script overview, to-do list, and responses to proposal feedback. Follow the [draft OSC protocol](doc/protocol.md) for commands. The [original proposal](doc/proposal.md) records the initial plan.
+## Reproduce the analysis
+
+Follow the [OSC protocol](doc/protocol.md) from a fresh clone. The [sample sheet](metadata/samples.tsv) lists run accessions, diet, pool, ENA URLs and MD5 checksums. The original reads are under `/fs/ess/PAS3493/people/islam300/FP/data/fastq/` on OSC. The protocol also downloads them independently.
 
 | Stage | Script in `scripts/` | Main output |
 | --- | --- | --- |
@@ -17,20 +19,28 @@ Start with the [progress report](doc/progress-report.md) for the script overview
 | Build the GRCg7b genome index | [star_index.sh](scripts/star_index.sh) | `results/star_index/` |
 | Align reads and count genes by pool | [star_align.sh](scripts/star_align.sh) | `results/star/<run>/` |
 | Summarize quality and alignment across pools | [multiqc.sh](scripts/multiqc.sh) | `results/multiqc/` |
+| Prepare the rRNA database | [prepare_rrna_reference.sh](scripts/prepare_rrna_reference.sh) | `data/ref/rrna/` |
+| Screen trimmed reads for rRNA | [sortmerna.sh](scripts/sortmerna.sh) | `results/sortmerna/<run>/` |
+| Realign retained reads and repeat MultiQC | [star_align.sh](scripts/star_align.sh) and [multiqc.sh](scripts/multiqc.sh) | `results/star_rrna_filtered/` and `results/multiqc_rrna_filtered/` |
+| Compare diets and calculate PCA coordinates | [differential_expression.R](scripts/differential_expression.R) | `results/deseq2/` |
 
-Slurm writes job logs to `logs/`. The [proposal](doc/proposal.md) and [progress report](doc/progress-report.md) record earlier plans. Following instructor feedback, the workflow uses STAR GeneCounts in place of the proposed Salmon analysis.
+The [Quarto source](analysis/report.qmd) reads both sets of STAR logs, SortMeRNA summaries and DESeq2 outputs. Download [report.html](analysis/report.html) and open it in a browser to view the self-contained report. Slurm logs go to `logs/`. Git excludes the data, intermediate results and logs. The [proposal](doc/proposal.md) and [progress report](doc/progress-report.md) describe earlier milestones.
 
-## Findings through MultiQC
+## What changed after rRNA filtering?
 
-The original run retained 99.74–99.94% of reads after trimming. All eight libraries passed the FastQC per-base quality and adapter content checks before and after trimming. Six libraries had 90.66–91.98% uniquely mapped reads. Two libraries warrant further review.
+SortMeRNA matched 36.38% of reads in control pool 4 and 44.02% in yeast pool 4, compared with 1.47–2.14% in the other six libraries. Unique mapping rose from 59.59% to 93.37% and from 51.95% to 92.47% in the two affected pools. These percentages use the reads entering each alignment as the denominator. Both pools still had lower gene-assigned read counts and high PC1 scores. I retained all eight pools.
 
-| Pool | Accession | Uniquely mapped | Mapped to too many loci |
-| --- | --- | ---: | ---: |
-| Control 4 | SRR10358737 | 59.59% | 36.43% |
-| Yeast 4 | SRR10358733 | 51.95% | 44.02% |
+## Differential expression
 
-These values come from the original analysis. I successfully tested the dedicated FastQC 0.12.1 Seqera container using control pool 1 (SRR10358740) on OSC. I also relocated the STAR genome index to `results/star_index/` and verified that all essential index files were present and nonempty.
+I analyzed reverse-stranded STAR counts (column 4) after rRNA filtering. DESeq2 estimated the yeast-versus-control contrast using `~ diet`. Among 19,490 genes with adjusted P values, two showed higher expression at a 5% false discovery rate. No gene showed significantly lower expression.
 
-## Remaining work
+| Gene | Yeast/control fold change | Adjusted P |
+| --- | ---: | ---: |
+| CYP2C23b | 2.37 | 4.81 × 10⁻⁸ |
+| TTC9 | 2.53 | 0.0334 |
 
-Check overrepresented sequences, gene-assigned reads and sample clustering before interpreting the two lower-mapping libraries. Confirm library strandedness before selecting a STAR count column. Compare yeast with control in DESeq2 using `~ diet`, with control as the reference. Positive log2 fold changes indicate higher estimated expression in the yeast group. Report adjusted p-values, PCA and biological interpretation in a Quarto HTML report.
+For both genes, every yeast pool had a higher normalized count than every control pool. The diets overlapped in the PCA. With four pooled observations per diet, this analysis cannot resolve individual bird variation or establish a change in immune function.
+
+## Use of generative AI
+
+I used ChatGPT to troubleshoot and revise OSC commands and Bash scripts. I ran the analysis on OSC and rendered the report in Positron. I used the [course materials](https://cfaes-bioinfo.github.io/pracs-au26/) for the workflow and obtained the dedicated FastQC and SortMeRNA image addresses from Seqera Containers.

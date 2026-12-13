@@ -1,0 +1,190 @@
+---
+title: "Dietary yeast cell wall supplementation and gene expression in the broiler jejunum"
+author: "Md. Rafiqul Islam"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+    theme: cosmo
+    code-fold: true
+    fig-width: 8
+    fig-height: 4.6
+execute:
+  echo: true
+  message: false
+---
+
+```{r}
+#| label: inputs
+library(ggplot2)
+# Render analysis/report.qmd after running scripts/differential_expression.R.
+# Quarto executes chunks relative to the document's directory.
+root <- "../results"
+read_table <- function(...) read.delim(file.path(root, ...), check.names = FALSE,
+                                      stringsAsFactors = FALSE, quote = "")
+de <- function(file) read_table("deseq2", file)
+qc <- de("sample_qc.tsv")
+genes <- de("all_genes.tsv")
+norm <- de("normalized_counts.tsv")
+pcs <- de("pca.tsv")
+pct <- de("pca_variance.tsv")$percent
+hits <- subset(genes, !is.na(padj) & padj < 0.05)
+stopifnot(nrow(qc) == 8, !anyDuplicated(qc$run), identical(names(norm)[-1], qc$run),
+          setequal(pcs$run, qc$run), !anyDuplicated(genes$gene_id))
+# Flag changed inputs before rendering interpretations written for this run.
+if (!setequal(toupper(hits$gene_id), c("CYP2C23B","TTC9")) ||
+    any(hits$log2FoldChange <= 0)) stop("Review the written interpretation for these new results.")
+qc$label <- paste(ifelse(qc$diet == "control","Control","Yeast"), qc$pool)
+qc$group <- factor(qc$label, levels = rev(qc$label))
+cols <- c(control = "#146B89", yeast = "#B84912")
+theme_set(theme_minimal(base_size = 12) +
+          theme(panel.grid.minor = element_blank(), legend.position = "top"))
+fmt <- function(x) format(x, big.mark = ",", scientific = FALSE, trim = TRUE)
+```
+
+**Main finding.** Two genes, *CYP2C23b* and *TTC9*, had higher estimated expression in the yeast group at a 5% false discovery rate. No gene met this threshold for lower expression. The first two principal components showed overlap between diets.
+
+## Study design
+
+I reanalyzed [BioProject PRJNA579994](https://www.ebi.ac.uk/ena/browser/view/PRJNA579994) to ask whether dietary yeast cell wall extract was associated with jejunal gene expression in 42-day-old broilers. Pascual et al. (2020) pooled equal amounts of RNA from three birds per library. Each diet contributed four pools, giving eight observations from 24 birds. Pooling limits inference about variation among individual birds.
+
+## Read quality and alignment
+
+I checked the 50-base single-end reads with FastQC, trimmed them with Trim Galore and summarized quality reports with MultiQC. I compared STAR alignments to the chicken GRCg7b reference before and after screening trimmed reads against the SortMeRNA v4.3 default rRNA database. Both runs used the same STAR index and gene annotation.
+
+```{r}
+#| label: mapping
+# Read the individual summaries so the combined TSV is optional.
+get_star <- function(folder, run) {
+  lines <- readLines(file.path(root, folder, run, "Log.final.out"))
+  field <- function(key) {
+    value <- grep(key, lines, fixed = TRUE, value = TRUE)
+    stopifnot(length(value) == 1)
+    as.numeric(sub("%", "", trimws(sub(".*[|]", "", value))))
+  }
+  c(input = field("Number of input reads"), unique = field("Uniquely mapped reads %"),
+    many = field("% of reads mapped to too many loci"))
+}
+mapping <- do.call(rbind, lapply(qc$run, function(id) {
+  rr <- read_table("sortmerna", id, "summary.tsv")
+  a <- get_star("star", id)
+  b <- get_star("star_rrna_filtered", id)
+  stopifnot(nrow(rr) == 1, rr$run == id, rr$input_reads == a["input"],
+            rr$retained_reads == b["input"], rr$rRNA_matches + rr$retained_reads == rr$input_reads)
+  data.frame(run = id, rrna = rr$rRNA_pct, before = a["unique"], after = b["unique"],
+             many_before = a["many"], many_after = b["many"], row.names = NULL)
+}))
+stopifnot(identical(mapping$run, qc$run))
+mapping$group <- qc$group
+knitr::kable(data.frame(qc$label, qc$run, mapping[,2:6], round(qc$reverse/1e6,2)),
+  col.names = c("Pool","Run","rRNA %","Unique before %","Unique after %",
+                "Too many loci before %","Too many loci after %","Assigned (M)"),
+  digits = 2, caption = "Read mapping by pool. Assigned counts are reverse-stranded gene counts after filtering, in millions.")
+```
+
+```{r}
+#| label: fig-alignment
+#| fig-cap: "Unique mapping as a percentage of the reads submitted to each STAR run. Filtering changes the denominator."
+ggplot(mapping, aes(y = group)) +
+  geom_segment(aes(x = before, xend = after, yend = group), colour = "grey60") +
+  geom_point(aes(x = before, colour = "Before"), size = 3) +
+  geom_point(aes(x = after, colour = "After"), size = 3) +
+  scale_colour_manual(values = c(Before = "#A04B1C", After = "#146B89")) +
+  scale_x_continuous(limits = c(50,100)) +
+  labs(x = "Uniquely mapped reads (%)", y = NULL, colour = "rRNA filtering")
+```
+
+Control pool 4 and yeast pool 4 had the highest rRNA match rates (36.38% and 44.02%). Unique mapping increased from 59.59% to 93.37% and from 51.95% to 92.47%, respectively. These shifts suggest that rRNA contributed substantially to excessive multimapping. The higher percentages reflect removal of reads from the denominator. Both pools still contributed fewer gene-assigned reads than the other pools within their diets.
+
+## Sample variation
+
+The reverse orientation accounted for `r sprintf("%.2f–%.2f%%", min(qc$reverse_pct), max(qc$reverse_pct))` of the combined forward and reverse counts across libraries. I therefore used column 4 of STAR's gene-count files after removing four summary rows. I retained all eight pools.
+
+```{r}
+#| label: fig-pca
+#| fig-cap: "PCA of the 500 most variable genes after blind variance stabilization. Numbers identify pools within each diet."
+ggplot(pcs, aes(PC1, PC2, colour = diet, shape = diet)) +
+  geom_point(size = 3.6) +
+  geom_text(aes(label = pool), vjust = -1, show.legend = FALSE) +
+  scale_colour_manual(values = cols) +
+  scale_y_continuous(expand = expansion(mult = c(.08,.18))) +
+  labs(x = sprintf("PC1 (%.1f%%)", pct[1]), y = sprintf("PC2 (%.1f%%)", pct[2]),
+       colour = "Diet", shape = "Diet")
+```
+
+Both pool 4 libraries had high PC1 scores despite belonging to different diets. Their shared high rRNA fractions and lower gene-assigned counts suggest a possible technical contribution to this pattern. PCA alone cannot establish its cause. Pool numbers identify replicates within each diet and do not establish a matched design.
+
+## Differential expression
+
+I used DESeq2 with diet as the predictor and control as the reference. The model used raw integer counts, with size factors estimated by DESeq2. I used a Wald test and Benjamini–Hochberg correction, with adjusted P < 0.05 and no additional fold-change cutoff. Of `r fmt(nrow(genes))` gene rows, `r fmt(sum(genes$baseMean > 0))` had nonzero counts and `r fmt(sum(!is.na(genes$padj)))` received adjusted P values.
+
+```{r}
+#| label: results-table
+knitr::kable(data.frame(Gene = hits$gene_id,
+  log2FC = round(hits$log2FoldChange, 3), Fold = round(2^hits$log2FoldChange, 2),
+  Adjusted_P = formatC(hits$padj, format = "e", digits = 3)),
+  caption = "Significant genes. Fold change is the estimated yeast-to-control expression ratio.")
+```
+
+```{r}
+#| label: fig-expression
+#| fig-cap: "Each point represents one RNA pool. Separate vertical scales show the two genes at their respective expression levels."
+gene_data <- do.call(rbind, lapply(hits$gene_id, function(id) {
+  i <- match(id, norm$gene_id)
+  stopifnot(!is.na(i))
+  data.frame(gene = id, pool = qc$pool, diet = qc$diet,
+             count = as.numeric(unlist(norm[i, qc$run], use.names = FALSE)))
+}))
+ggplot(gene_data, aes(factor(pool), count, colour = diet, shape = diet)) +
+  geom_point(size = 3.6, position = position_dodge(width = .35)) +
+  facet_wrap(~gene, scales = "free_y") +
+  scale_colour_manual(values = cols) +
+  scale_y_continuous(limits = c(0, NA)) +
+  labs(x = "Pool within diet", y = "Normalized count", colour = "Diet", shape = "Diet")
+```
+
+Normalized expression of both CYP2C23b and TTC9 was higher in all four yeast-supplemented pools than in any of the four control pools, indicating a consistent direction of expression differences across biological replicates.
+
+```{r}
+#| label: fig-ma
+#| fig-cap: "Estimated expression changes across mean abundance. The two genes passing the adjusted P threshold are highlighted."
+ma <- subset(genes, baseMean > 0 & is.finite(log2FoldChange))
+ggplot(ma, aes(baseMean, log2FoldChange)) +
+  geom_point(colour = "grey45", alpha = .22, size = .65) +
+  geom_hline(yintercept = 0, colour = "#146B89") +
+  geom_point(data = hits, colour = "#B84912", size = 3) +
+  geom_text(data = hits, aes(label = gene_id), vjust = -1, fontface = "bold") +
+  scale_x_log10() +
+  labs(x = "Mean normalized count (log scale)", y = "Log2 fold change (yeast / control)")
+```
+
+## Comparison with the original study
+
+Pascual et al. (2020) also reported higher expression of *CYP2C23B* and *TTC9*. They additionally reported *BHLHE41* and *STEAP4*. The original study used an adjusted P threshold of 0.10 and a log2 fold-change criterion above 1, along with a different genome assembly and preprocessing workflow. The present analysis used a 0.05 threshold. Comparing these four genes under the current model helps distinguish differences in estimated effects from differences in statistical significance.
+
+```{r}
+#| label: published-genes
+published <- c("CYP2C23B","TTC9","BHLHE41","STEAP4")
+idx <- match(published, toupper(genes$gene_id))
+knitr::kable(data.frame(Gene = published,
+  log2FC = round(genes$log2FoldChange[idx], 3),
+  Adjusted_P = formatC(genes$padj[idx], format = "e", digits = 3)),
+  caption = "Current estimates for the four genes highlighted in the original article.")
+```
+
+The clearest agreement was for *CYP2C23b*. Its estimated expression ratio was approximately 2.37, close to the published 2.3-fold difference. The authors discussed this enzyme in relation to arachidonic acid metabolism. These expression results alone cannot establish a change in intestinal inflammation or immune function. Four pools per diet also limit the precision of the estimates.
+
+## References
+
+- Pascual A. et al. (2020). [Effect of dietary supplementation with yeast cell wall extracts on performance and gut response in broiler chickens](https://doi.org/10.1186/s40104-020-00448-z). *Journal of Animal Science and Biotechnology*, 11, 40.
+- Love M. I., Huber W. and Anders S. (2014). [Moderated estimation of fold change and dispersion for RNA-seq data with DESeq2](https://doi.org/10.1186/s13059-014-0550-8). *Genome Biology*, 15, 550.
+
+## Analysis environment
+
+```{r}
+#| label: software
+#| echo: false
+cat(readLines(file.path(root, "deseq2", "sessionInfo.txt")), sep = "\n")
+```
